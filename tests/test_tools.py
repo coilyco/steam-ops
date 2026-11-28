@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import importlib
+import logging
 import subprocess
 import sys
 from pathlib import Path
@@ -268,6 +269,8 @@ def test_client_uses_refresh_token_rotates_and_never_returns_it(
         "oslist": ["windows", "linux"],
         "is_free": True,
         "change_number": 7,
+        "public_buildid": None,
+        "public_updated_at": None,
     }
     assert "old-token" not in repr(got)
     assert "rotated-token" not in repr(got)
@@ -755,3 +758,74 @@ def test_no_write_tools_registered(monkeypatch: pytest.MonkeyPatch) -> None:
         verb = n.split("_", 1)[0]
         assert verb == "get", f"non-read tool {n!r} registered"
         assert verb not in forbidden_verbs
+
+
+def _pics_adapter(monkeypatch: pytest.MonkeyPatch, fake_client: _FakeSteamClient) -> object:
+    from steam_mcp import client as client_module
+
+    monkeypatch.setattr(client_module, "MIN_SESSION_GAP", 0.0)
+    monkeypatch.setitem(sys.modules, "steam", SimpleNamespace(Client=lambda: fake_client))
+    return client_module.ClientProtocolAdapter(lambda name: "live-token", lambda token: None)
+
+
+def test_product_info_carries_the_public_branch_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    # COI-3867's proof reads the public buildid, which the item did not carry.
+    class _WithBranches(_FakeSteamClient):
+        async def fetch_product_info(self, *, apps: list[object]) -> list[object]:
+            proto = SimpleNamespace(sha=b"\x01", size=10, change_number=9, appid=382310)
+            data = {
+                "common": {"name": "Eco", "type": "game", "oslist": "windows"},
+                "depots": {
+                    "branches": {"public": {"buildid": "20577118", "timeupdated": "1764300000"}}
+                },
+            }
+            return [AppInfo(self._state, data, proto)]  # type: ignore[arg-type]
+
+    adapter = _pics_adapter(monkeypatch, _WithBranches())
+    item = asyncio.run(adapter.product_info(382310))["item"]  # type: ignore[attr-defined]
+    assert item["public_buildid"] == 20577118
+    assert item["public_updated_at"] is not None
+
+
+def test_a_stalled_pics_read_fails_within_the_bound_and_frees_the_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from steam_mcp import client as client_module
+
+    class _Stalls(_FakeSteamClient):
+        async def fetch_product_info(self, *, apps: list[object]) -> list[object]:
+            logging.getLogger("steam.gateway").debug(
+                "Socket has received "
+                "CMsgClientPicsProductInfoResponse(apps=[], response_pending=True)"
+            )
+            await asyncio.Event().wait()
+            return []
+
+    monkeypatch.setattr(client_module, "OPERATION_TIMEOUT", 0.05)
+    adapter = _pics_adapter(monkeypatch, _Stalls())
+
+    async def twice() -> str:
+        with pytest.raises(RuntimeError) as first:
+            await asyncio.wait_for(adapter.product_info(382310), timeout=5)  # type: ignore[attr-defined]
+        # The lock is free again, so the second call fails on its own bound.
+        with pytest.raises(RuntimeError):
+            await asyncio.wait_for(adapter.product_info(382310), timeout=5)  # type: ignore[attr-defined]
+        return str(first.value)
+
+    message = asyncio.run(twice())
+    assert "TimeoutError" in message
+    assert "pics responses: pending" in message
+    assert "live-token" not in message
+
+
+def test_a_close_that_never_returns_does_not_hang_the_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    from steam_mcp import client as client_module
+
+    class _CloseHangs(_FakeSteamClient):
+        async def close(self) -> None:
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(client_module, "CLOSE_TIMEOUT", 0.05)
+    adapter = _pics_adapter(monkeypatch, _CloseHangs())
+    got = asyncio.run(asyncio.wait_for(adapter.product_info(440), timeout=5))  # type: ignore[attr-defined]
+    assert got["item"]["name"] == "Team Fortress 2"

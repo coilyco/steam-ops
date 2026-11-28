@@ -18,6 +18,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 LOGIN_READY_TIMEOUT = 45
+# A PICS read past this holds the session lock every other call waits on (COI-3867).
+OPERATION_TIMEOUT = 30.0
+CLOSE_TIMEOUT = 5.0
 # Calls 2 and 4 of every four-call probe failed, each right after a session ended.
 # Spacing sessions tests "a logon soon after a logoff gets no reply"; 0 turns it off.
 MIN_SESSION_GAP = 20.0
@@ -27,6 +30,9 @@ _GATEWAY_LOG = "steam.gateway"
 _CLOSE_REASONS = ("Failed to login with result", "Received WSMessage")
 _RECEIVED = "Socket has received "
 _LOGON_OK = re.compile(r"CMsgClientLogonResponse\(.*\beresult=1\b")
+_PICS_RESPONSE = re.compile(
+    r"CMsgClientPicsProductInfoResponse\(.*\bresponse_pending=(True|False)\b"
+)
 _MESSAGE_NAME = re.compile(r"[A-Za-z_]\w*")
 _LAST_MESSAGES = 6
 
@@ -81,6 +87,7 @@ class ClientProtocolAdapter:
             operation,
             ready_timeout=LOGIN_READY_TIMEOUT,
             readiness=readiness,
+            operation_timeout=OPERATION_TIMEOUT,
             refresh_token=refresh_token,
         )
         rotated_token = getattr(client, "refresh_token", None)
@@ -174,6 +181,7 @@ class _CloseReasons(logging.Handler):
         self.lines: list[str] = []
         self.received: list[str] = []
         self.logon_accepted = False
+        self.pics_pending: list[bool] = []
         self.gap: float | None = None
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -184,6 +192,8 @@ class _CloseReasons(logging.Handler):
             body = text[len(_RECEIVED) :]
             if _LOGON_OK.match(body):
                 self.logon_accepted = True
+            if pics := _PICS_RESPONSE.match(body):
+                self.pics_pending = [*self.pics_pending, pics.group(1) == "True"][-_LAST_MESSAGES:]
             # The class name only: the rest of the repr carries account data.
             name = _MESSAGE_NAME.match(body)
             if name and (not self.received or self.received[-1] != name.group()):
@@ -268,6 +278,9 @@ def _failure(types: list[str], seen: _CloseReasons, frame: str | None = None) ->
     if seen.lines:
         detail += f"; steam said: {seen.lines[-1]}"
     detail += f"; last steam messages: {', '.join(seen.received) or 'none'}"
+    if seen.pics_pending:
+        flags = ", ".join("pending" if p else "final" for p in seen.pics_pending)
+        detail += f"; pics responses: {flags}"
     detail += (
         "; first session in this process"
         if seen.gap is None
@@ -276,7 +289,8 @@ def _failure(types: list[str], seen: _CloseReasons, frame: str | None = None) ->
     if seen.logon_accepted and "TimeoutError" in types:
         hint = (
             f"Steam accepted the refresh token but sent no reply to the post-logon "
-            f"requests within {LOGIN_READY_TIMEOUT}s; the token is not the cause, retry."
+            f"requests within the {LOGIN_READY_TIMEOUT}s login or {OPERATION_TIMEOUT:.0f}s "
+            "read limit; the token is not the cause, retry."
         )
     elif seen.logon_accepted:
         hint = "Steam accepted the refresh token, so the failure came after logon."
@@ -291,6 +305,7 @@ async def run_authenticated_session(
     *,
     ready_timeout: float | None,
     readiness: Literal["licenses", "login", "ready", "refresh_token"] = "ready",
+    operation_timeout: float | None = None,
     **login_kwargs: Any,
 ) -> Any:
     """Run one operation after the requested steamio milestone, then close.
@@ -323,21 +338,17 @@ async def run_authenticated_session(
             await readiness_task
         else:
             raise TimeoutError("Steam client did not reach the requested login milestone")
-        return await operation(client)
+        return await asyncio.wait_for(operation(client), timeout=operation_timeout)
     finally:
         readiness_task.cancel()
         if readiness == "refresh_token" and not login_task.done():
             login_task.cancel()
             await asyncio.gather(login_task, return_exceptions=True)
         try:
-            close = client.close()
-            if readiness == "refresh_token":
-                try:
-                    await asyncio.wait_for(close, timeout=5)
-                except TimeoutError:
-                    pass
-            else:
-                await close
+            # A close on a socket Steam already dropped can wait forever, and this runs
+            # under the session lock, so every path gets the bound bootstrap had.
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(client.close(), timeout=CLOSE_TIMEOUT)
         finally:
             if not login_task.done():
                 login_task.cancel()
@@ -365,6 +376,7 @@ def _product_item(appid: int, info: Any) -> dict[str, Any] | None:
         ("linux", info.is_on_linux()),
     )
     app_type = info.type
+    public = info.get_branch("public")
     return {
         "appid": appid,
         "name": info.name,
@@ -372,6 +384,10 @@ def _product_item(appid: int, info: Any) -> dict[str, Any] | None:
         "oslist": [name for name, supported in platforms if supported],
         "is_free": info.is_free(),
         "change_number": info.change_number,
+        "public_buildid": public.build_id if public else None,
+        "public_updated_at": _safe_value(public.updated_at)
+        if public and public.updated_at
+        else None,
     }
 
 

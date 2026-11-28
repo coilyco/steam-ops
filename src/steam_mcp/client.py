@@ -108,18 +108,30 @@ class ClientProtocolAdapter:
             with _capture_close_reason() as seen:
                 seen.gap = gap
                 _log.info("steam session start gap=%s", _fmt_gap(gap))
+                got: list[Any] = []
                 try:
                     import steam
 
                     async with steam.Client() as client:
-                        return await self._login(client, operation, readiness=readiness)
+                        got.append(await self._login(client, operation, readiness=readiness))
+                    return got[0]
                 except BaseExceptionGroup as group:
+                    if got and _only_teardown_close(_leaf_types(group)):
+                        outcome = "ok-closed"
+                        return got[0]
                     # steamio's TaskGroup wraps ConnectionClosed in a group the tuple
                     # below never matched, so callers saw only "unhandled errors".
                     error = _failure(_leaf_types(group), seen, _frame_of(group))
                     outcome = "failed"
                     raise error from None
-                except (ImportError, OSError, RuntimeError, TimeoutError, ValueError) as exc:
+                except Exception as exc:
+                    if got and _only_teardown_close([type(exc).__name__]):
+                        outcome = "ok-closed"
+                        return got[0]
+                    if type(exc).__name__ != "ConnectionClosed" and not isinstance(
+                        exc, (ImportError, OSError, RuntimeError, TimeoutError, ValueError)
+                    ):
+                        raise
                     error = _failure([type(exc).__name__], seen, _frame_of(exc))
                     outcome = "failed"
                     raise error from None
@@ -235,6 +247,11 @@ async def _wait_out_session_gap() -> float | None:
 
 def _fmt_gap(gap: float | None) -> str:
     return "first" if gap is None else f"{gap:.1f}s"
+
+
+def _only_teardown_close(types: list[str]) -> bool:
+    """Steam closed the socket after the read already returned, so the data stands."""
+    return bool(types) and set(types) == {"ConnectionClosed"}
 
 
 def _leaf_types(group: BaseExceptionGroup[BaseException]) -> list[str]:

@@ -21,6 +21,8 @@ LOGIN_READY_TIMEOUT = 45
 # A PICS read past this holds the session lock every other call waits on (COI-3867).
 OPERATION_TIMEOUT = 30.0
 CLOSE_TIMEOUT = 5.0
+# Login, read and close, plus slack: the most one session may hold the lock.
+SESSION_TIMEOUT = LOGIN_READY_TIMEOUT + OPERATION_TIMEOUT + CLOSE_TIMEOUT + 10
 # Calls 2 and 4 of every four-call probe failed, each right after a session ended.
 # Spacing sessions tests "a logon soon after a logoff gets no reply"; 0 turns it off.
 MIN_SESSION_GAP = 20.0
@@ -109,33 +111,60 @@ class ClientProtocolAdapter:
                 seen.gap = gap
                 _log.info("steam session start gap=%s", _fmt_gap(gap))
                 got: list[Any] = []
-                try:
+                have_result = asyncio.Event()
+
+                async def session() -> None:
                     import steam
 
                     async with steam.Client() as client:
                         got.append(await self._login(client, operation, readiness=readiness))
-                    return got[0]
-                except BaseExceptionGroup as group:
-                    if got and _only_teardown_close(_leaf_types(group)):
-                        outcome = "ok-closed"
+                        have_result.set()
+
+                task = asyncio.ensure_future(session())
+                waiter = asyncio.ensure_future(have_result.wait())
+                try:
+                    await asyncio.wait(
+                        {task, waiter},
+                        timeout=SESSION_TIMEOUT,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    if got and not task.done():
+                        # steamio's Client.__aexit__ waits on every task it started, with
+                        # no bound, after Steam drops the socket (COI-3867).
+                        await asyncio.wait({task}, timeout=CLOSE_TIMEOUT)
+                    if not task.done():
+                        task.cancel()
+                        _log.warning("steam client teardown did not finish; detached")
+                        if got:
+                            outcome = "ok-detached"
+                            return got[0]
+                        error = _failure(["TimeoutError"], seen, None)
+                        outcome = "failed"
+                        raise error
+                    exc = task.exception()
+                    if exc is None:
                         return got[0]
-                    # steamio's TaskGroup wraps ConnectionClosed in a group the tuple
-                    # below never matched, so callers saw only "unhandled errors".
-                    error = _failure(_leaf_types(group), seen, _frame_of(group))
-                    outcome = "failed"
-                    raise error from None
-                except Exception as exc:
+                    if isinstance(exc, BaseExceptionGroup):
+                        if got and _only_teardown_close(_leaf_types(exc)):
+                            outcome = "ok-closed"
+                            return got[0]
+                        # steamio's TaskGroup wraps ConnectionClosed in a group the tuple
+                        # below never matched, so callers saw only "unhandled errors".
+                        error = _failure(_leaf_types(exc), seen, _frame_of(exc))
+                        outcome = "failed"
+                        raise error from None
                     if got and _only_teardown_close([type(exc).__name__]):
                         outcome = "ok-closed"
                         return got[0]
                     if type(exc).__name__ != "ConnectionClosed" and not isinstance(
                         exc, (ImportError, OSError, RuntimeError, TimeoutError, ValueError)
                     ):
-                        raise
+                        raise exc
                     error = _failure([type(exc).__name__], seen, _frame_of(exc))
                     outcome = "failed"
                     raise error from None
                 finally:
+                    waiter.cancel()
                     global _last_session_end
                     _last_session_end = time.monotonic()
                     _log.info(

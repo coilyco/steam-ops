@@ -860,3 +860,41 @@ def test_a_close_before_the_read_returns_is_still_a_failure(
     with pytest.raises(RuntimeError) as failure:
         asyncio.run(adapter.product_info(440))  # type: ignore[attr-defined]
     assert "ConnectionClosed" in str(failure.value)
+
+
+class _ExitHangs(_FakeSteamClient):
+    """steamio's Client.__aexit__ waits on its own TaskGroup, which can never finish."""
+
+    async def __aexit__(self, *args: object) -> None:
+        await asyncio.Event().wait()
+
+
+def test_a_teardown_that_never_ends_still_returns_the_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # COI-3867, read from the pod at 6d3624c1: the PICS answer arrived, then the
+    # session sat 149.7s in Client.__aexit__ until the call was cancelled.
+    from steam_mcp import client as client_module
+
+    monkeypatch.setattr(client_module, "CLOSE_TIMEOUT", 0.05)
+    adapter = _pics_adapter(monkeypatch, _ExitHangs())
+    got = asyncio.run(asyncio.wait_for(adapter.product_info(440), timeout=5))  # type: ignore[attr-defined]
+    assert got["item"]["name"] == "Team Fortress 2"
+
+
+def test_a_session_with_no_result_and_a_stuck_teardown_fails_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from steam_mcp import client as client_module
+
+    class _NoResult(_ExitHangs):
+        async def fetch_product_info(self, *, apps: list[object]) -> list[object]:
+            await asyncio.Event().wait()
+            return []
+
+    monkeypatch.setattr(client_module, "OPERATION_TIMEOUT", 0.05)
+    monkeypatch.setattr(client_module, "SESSION_TIMEOUT", 0.2)
+    adapter = _pics_adapter(monkeypatch, _NoResult())
+    with pytest.raises(RuntimeError) as failure:
+        asyncio.run(asyncio.wait_for(adapter.product_info(440), timeout=5))  # type: ignore[attr-defined]
+    assert "TimeoutError" in str(failure.value)

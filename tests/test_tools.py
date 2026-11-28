@@ -829,3 +829,34 @@ def test_a_close_that_never_returns_does_not_hang_the_call(monkeypatch: pytest.M
     adapter = _pics_adapter(monkeypatch, _CloseHangs())
     got = asyncio.run(asyncio.wait_for(adapter.product_info(440), timeout=5))  # type: ignore[attr-defined]
     assert got["item"]["name"] == "Team Fortress 2"
+
+
+class ConnectionClosed(Exception):  # noqa: N818 - matched by name, as steamio's is
+    """Stands in for steam.gateway.ConnectionClosed, which the adapter matches by name."""
+
+
+def test_a_close_after_the_read_keeps_the_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    # COI-3867, read from the pod: one final PICS response, then Steam's CLOSING frame
+    # surfaced from Client.__aexit__ and discarded the data already in hand.
+    for raised in (BaseExceptionGroup("teardown", [ConnectionClosed()]), ConnectionClosed()):
+
+        class _ClosesOnExit(_FakeSteamClient):
+            async def __aexit__(self, *args: object, _raised: BaseException = raised) -> None:
+                raise _raised
+
+        adapter = _pics_adapter(monkeypatch, _ClosesOnExit())
+        got = asyncio.run(adapter.product_info(440))  # type: ignore[attr-defined]
+        assert got["item"]["name"] == "Team Fortress 2"
+
+
+def test_a_close_before_the_read_returns_is_still_a_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _ClosesMidRead(_FakeSteamClient):
+        async def fetch_product_info(self, *, apps: list[object]) -> list[object]:
+            raise ConnectionClosed()
+
+    adapter = _pics_adapter(monkeypatch, _ClosesMidRead())
+    with pytest.raises(RuntimeError) as failure:
+        asyncio.run(adapter.product_info(440))  # type: ignore[attr-defined]
+    assert "ConnectionClosed" in str(failure.value)

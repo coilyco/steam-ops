@@ -1,5 +1,5 @@
-# Tests, then pushes the steam-mcp image to GHCR on every push to main. No deploy stage,
-# the repo/image name split, and why: docs/publishing.md.
+# Tests, then pushes the steam-mcp image to GHCR on every push to main. No deploy stage:
+# coilyco/deploy rolls it out. Repo steam-ops and image steam-mcp differ on purpose.
 
 name: build-publish
 

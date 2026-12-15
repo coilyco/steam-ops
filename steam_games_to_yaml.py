@@ -2,8 +2,8 @@
 """Parse the rendered text of a Steam games page into YAML (superseded).
 
 Usage: python3 steam_games_to_yaml.py page.txt > library.yaml
-Layout assumptions, input source, and the Web API replacement:
-docs/clipboard-scrape.md.
+Input is the select-all copy of the rendered games page, and the parse breaks if Steam
+changes that page's layout. New work uses the Web API through steam-mcp.
 """
 import re
 import sys

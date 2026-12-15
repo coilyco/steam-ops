@@ -3,7 +3,7 @@
 Read-only by construction. Each tool calls one `IPlayerService` endpoint and
 returns normalized JSON records: get_owned_games (the full library) and
 get_recently_played (the last two weeks). Credentials resolve env first, then
-SSM, and never leave the box. Custody and the no-write rule: docs/security.md.
+SSM, and never leave the box. No tool both ingests untrusted content and can act.
 """
 
 from __future__ import annotations

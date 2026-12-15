@@ -2,7 +2,7 @@
 
 Read-only by construction, wrapping the Steam Web API path the superseded
 clipboard scrape named. The repo is `steam-ops`, the image and service are
-`steam-mcp`. See docs/security.md and docs/clipboard-scrape.md.
+`steam-mcp`.
 """
 
 __all__ = ["__version__"]

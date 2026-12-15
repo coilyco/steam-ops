@@ -769,7 +769,6 @@ def _pics_adapter(monkeypatch: pytest.MonkeyPatch, fake_client: _FakeSteamClient
 
 
 def test_product_info_carries_the_public_branch_build(monkeypatch: pytest.MonkeyPatch) -> None:
-    # COI-3867's proof reads the public buildid, which the item did not carry.
     class _WithBranches(_FakeSteamClient):
         async def fetch_product_info(self, *, apps: list[object]) -> list[object]:
             proto = SimpleNamespace(sha=b"\x01", size=10, change_number=9, appid=382310)
@@ -836,8 +835,6 @@ class ConnectionClosed(Exception):  # noqa: N818 - matched by name, as steamio's
 
 
 def test_a_close_after_the_read_keeps_the_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    # COI-3867, read from the pod: one final PICS response, then Steam's CLOSING frame
-    # surfaced from Client.__aexit__ and discarded the data already in hand.
     for raised in (BaseExceptionGroup("teardown", [ConnectionClosed()]), ConnectionClosed()):
 
         class _ClosesOnExit(_FakeSteamClient):
@@ -872,8 +869,6 @@ class _ExitHangs(_FakeSteamClient):
 def test_a_teardown_that_never_ends_still_returns_the_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # COI-3867, read from the pod at 6d3624c1: the PICS answer arrived, then the
-    # session sat 149.7s in Client.__aexit__ until the call was cancelled.
     from steam_mcp import client as client_module
 
     monkeypatch.setattr(client_module, "CLOSE_TIMEOUT", 0.05)

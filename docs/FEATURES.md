@@ -11,19 +11,18 @@ on port 9112, streamable-HTTP at `/mcp`. The repo is `steam-ops`, the image is
 - **get_store_app_details**, **get_store_search_results** - public storefront
   metadata and search, deliberately unauthenticated.
 - **get_pics_product_info**, **get_account_licenses** - authenticated
-  client-protocol and license surfaces. Shapes: [tool results](tool-results.md).
+  client-protocol and license surfaces.
 
 ## Envelope and extras
 
 - **Security** - read-only by construction, credentials never in the image,
-  network-gated reach. See [security](security.md).
+  network-gated reach.
 - **Crash reporting** - `SENTRY_DSN` sends crashes only to Sentry, fully annotated,
   with the Steam key scrubbed by name and by value.
 - **Steam brand icon** - `initialize` advertises `serverInfo.icons`, so a client
   that renders server icons shows Valve's mark.
 - **Ops helpers** - `sunshine-sync-steam.ps1` and `steam-airgap.ps1` run on an
-  operator's own streaming host, never in the service. See
-  [ops helpers](ops-helpers.md).
+  operator's own streaming host, never in the service.
 - **Superseded** - `steam_games_to_yaml.py` and `games.yaml` are the old
   clipboard scrape, kept as historical data, getting no new work.
 

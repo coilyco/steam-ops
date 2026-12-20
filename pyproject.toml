@@ -86,4 +86,4 @@ excludes = [
 org = "coilyco"
 
 [tool.agentic-os.documentation-layout]
-band = "small"
+band = "micro"

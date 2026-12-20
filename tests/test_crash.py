@@ -1,4 +1,4 @@
-"""Sentry gets crashes only, fully annotated, never the Steam key.
+"""Sentry gets every crash and each MCP call's timing, never the Steam key.
 
 Origin: teable:coilyco/deploy#8409.
 """
@@ -14,6 +14,7 @@ import threading
 import pytest
 import requests
 import sentry_sdk
+from mcp.server.fastmcp import FastMCP
 from sentry_sdk.transport import Transport
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
@@ -33,11 +34,15 @@ class _Capture(Transport):
     def __init__(self) -> None:
         super().__init__()
         self.events: list[dict] = []
+        self.transactions: list[dict] = []
 
     def capture_envelope(self, envelope) -> None:  # type: ignore[no-untyped-def]
         event = envelope.get_event()
         if event is not None:
             self.events.append(event)
+        transaction = envelope.get_transaction_event()
+        if transaction is not None:
+            self.transactions.append(transaction)
 
 
 class _Ok(http.server.BaseHTTPRequestHandler):
@@ -69,7 +74,6 @@ def captured(monkeypatch):
     monkeypatch.setattr(
         crash.sentry_sdk, "init", lambda **kwargs: real_init(transport=transport, **kwargs)
     )
-    monkeypatch.setattr(crash, "_window", [])
     monkeypatch.setattr(crash, "_secrets", set())
     monkeypatch.setenv("SENTRY_DSN", DSN)
     assert crash.init_crash_reporting() is True
@@ -157,12 +161,64 @@ def test_the_mcp_integration_is_on_without_pii(captured):
     assert client.options["send_default_pii"] is False
 
 
-def test_budget_caps_events_per_process_minute(monkeypatch):
-    monkeypatch.setattr(crash, "_window", [])
-    allowed = [crash._within_budget(100.0) for _ in range(crash.EVENTS_PER_MINUTE + 1)]
-    assert allowed.count(True) == crash.EVENTS_PER_MINUTE
-    assert allowed[-1] is False
-    assert crash._within_budget(161.0) is True
+def test_every_crash_is_sent_with_no_per_minute_cap(captured):
+    client = TestClient(_app(), raise_server_exceptions=False)
+    for _ in range(60):
+        client.get("/refused")
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError as exc:
+            sentry_sdk.capture_exception(exc)
+    sentry_sdk.flush()
+    assert len(captured.events) == 60
+
+
+def test_a_traced_tool_call_is_sent_as_timing_only(captured, steam_api):
+    traced = FastMCP("traced", host="0.0.0.0")
+
+    @traced.tool()
+    def owned_games(steamid: str) -> str:
+        requests.get(server._api_url("IPlayerService/GetOwnedGames/v1/", {}), timeout=5)
+        logging.getLogger("steam_mcp.test").warning("log-line-marker")
+        return "result-marker"
+
+    accept = {"Accept": "application/json, text/event-stream"}
+    init = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "t", "version": "1"},
+        },
+    }
+    call = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "owned_games", "arguments": {"steamid": STEAMID}},
+    }
+    with TestClient(traced.streamable_http_app()) as client:
+        opened = client.post("/mcp", json=init, headers=accept)
+        session = {**accept, "mcp-session-id": opened.headers["mcp-session-id"]}
+        ready = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+        client.post("/mcp", json=ready, headers=session)
+        assert "result-marker" in client.post("/mcp", json=call, headers=session).text
+    sentry_sdk.flush()
+
+    (trace,) = captured.transactions
+    (span,) = trace["spans"]
+    assert span["data"]["mcp.tool.name"] == "owned_games"
+    sent = json.dumps(trace, default=str)
+    for marker in (KEY, STEAMID, "log-line-marker", "result-marker"):
+        assert marker not in sent
+
+
+@pytest.mark.parametrize(("raw", "rate"), [("", 1.0), ("0.2", 0.2), ("2", 1.0), ("x", 1.0)])
+def test_the_trace_rate_stays_between_zero_and_one(raw, rate, monkeypatch):
+    monkeypatch.setenv(crash.TRACES_SAMPLE_RATE_ENV, raw)
+    assert crash.traces_sample_rate() == rate
 
 
 def test_init_failure_logs_the_class_and_never_the_dsn(monkeypatch, caplog):

@@ -42,6 +42,7 @@ USER_DATA_KEYS = [
     "params",
 ]
 _REDACTED = "[redacted]"
+_MCP_ARGUMENT = "mcp.request.argument."
 _log = logging.getLogger(__name__)
 _secrets: set[str] = set()
 _SECRET_PARAM = re.compile(r"((?:key|steamid|access_token)=)[^&\s'\"]+", re.IGNORECASE)
@@ -86,6 +87,13 @@ def _redact(value: Any) -> Any:
 
 
 def _before_send(event: Event, _hint: dict[str, Any]) -> Event | None:
+    # The MCP integration puts tool arguments on the trace context, which the
+    # EventScrubber never visits.
+    data = event.get("contexts", {}).get("trace", {}).get("data")
+    if isinstance(data, dict):
+        for key in data:
+            if key.startswith(_MCP_ARGUMENT) and key[len(_MCP_ARGUMENT) :] in USER_DATA_KEYS:
+                data[key] = _REDACTED
     return _redact(event)
 
 

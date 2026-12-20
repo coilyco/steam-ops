@@ -8,13 +8,18 @@ from __future__ import annotations
 import http.server
 import json
 import logging
+import os
 import socketserver
+import subprocess
+import sys
 import threading
 
+import anyio
 import pytest
 import requests
 import sentry_sdk
 from mcp.server.fastmcp import FastMCP
+from mcp.shared.memory import create_connected_server_and_client_session
 from sentry_sdk.transport import Transport
 from starlette.applications import Starlette
 from starlette.exceptions import HTTPException
@@ -98,6 +103,84 @@ def _app() -> Starlette:
     return Starlette(
         routes=[Route("/crash", crashed), Route("/handled", handled), Route("/refused", refused)]
     )
+
+
+# A fresh interpreter, so the server is built in the order production builds it.
+_SERVE_ONE_CALL = """
+import json
+import sentry_sdk
+from sentry_sdk.transport import Transport
+
+sent = []
+
+
+class Capture(Transport):
+    def capture_envelope(self, envelope):
+        transaction = envelope.get_transaction_event()
+        if transaction is not None:
+            sent.append(transaction)
+
+
+real_init = sentry_sdk.init
+sentry_sdk.init = lambda **kwargs: real_init(transport=Capture(), **kwargs)
+
+from starlette.testclient import TestClient
+
+from steam_mcp import server
+
+
+def drive(**_kwargs):
+    accept = {"Accept": "application/json, text/event-stream"}
+    params = {"protocolVersion": "2025-03-26", "capabilities": {}}
+    params["clientInfo"] = {"name": "t", "version": "1"}
+    init = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": params}
+    call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call"}
+    call["params"] = {"name": "get_recently_played", "arguments": {}}
+    with TestClient(server.mcp.streamable_http_app()) as client:
+        opened = client.post("/mcp", json=init, headers=accept)
+        session = {**accept, "mcp-session-id": opened.headers["mcp-session-id"]}
+        ready = {"jsonrpc": "2.0", "method": "notifications/initialized"}
+        client.post("/mcp", json=ready, headers=session)
+        client.post("/mcp", json=call, headers=session).raise_for_status()
+    sentry_sdk.flush()
+
+
+server.API_BASE = "http://127.0.0.1:9"
+server.mcp.run = drive
+server.main()
+print(json.dumps(sent, default=str))
+"""
+
+
+def test_the_served_tools_are_traced_as_production_starts_them():
+    env = {**os.environ, "SENTRY_DSN": DSN}
+    env["STEAM_WEB_API_KEY"] = KEY
+    env["STEAM_STEAMID64"] = STEAMID
+    command = [sys.executable, "-c", _SERVE_ONE_CALL]
+    run = subprocess.run(command, env=env, capture_output=True, text=True, check=True, timeout=60)
+    traces = json.loads(run.stdout.splitlines()[-1])
+    tools = [span["data"]["mcp.tool.name"] for trace in traces for span in trace["spans"]]
+    assert tools == ["get_recently_played"]
+    assert KEY not in run.stdout and STEAMID not in run.stdout
+
+
+def test_a_raising_tool_is_reported_without_its_user_data_arguments(captured):
+    traced = FastMCP("raising")
+
+    @traced.tool()
+    def broken(steamid: str, genre: str) -> str:
+        raise ValueError("upstream refused")
+
+    async def call() -> None:
+        async with create_connected_server_and_client_session(traced._mcp_server) as session:
+            await session.call_tool("broken", {"steamid": "other-player", "genre": "strategy"})
+
+    anyio.run(call)
+    sentry_sdk.flush()
+    (event,) = captured.events
+    data = event["contexts"]["trace"]["data"]
+    assert data["mcp.request.argument.steamid"] == "[redacted]"
+    assert "strategy" in data["mcp.request.argument.genre"]
 
 
 def test_no_dsn_leaves_sentry_off(monkeypatch):

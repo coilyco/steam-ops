@@ -17,8 +17,9 @@ on port 9112, streamable-HTTP at `/mcp`. The repo is `steam-ops`, the image is
 
 - **Security** - read-only by construction, credentials never in the image,
   network-gated reach.
-- **Crash reporting** - `SENTRY_DSN` sends crashes only to Sentry, fully annotated,
-  with the Steam key scrubbed by name and by value.
+- **Crash and trace reporting** - `SENTRY_DSN` sends every crash to Sentry, fully
+  annotated, with the Steam key scrubbed by name and by value, plus a timing-only
+  trace of each MCP tool call.
 - **Steam brand icon** - `initialize` advertises `serverInfo.icons`, so a client
   that renders server icons shows Valve's mark.
 - **Ops helpers** - `sunshine-sync-steam.ps1` and `steam-airgap.ps1` run on an

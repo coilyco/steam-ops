@@ -177,7 +177,7 @@ def test_a_traced_tool_call_is_sent_as_timing_only(captured, steam_api):
     traced = FastMCP("traced", host="0.0.0.0")
 
     @traced.tool()
-    def owned_games(steamid: str) -> str:
+    def owned_games(steamid: str, genre: str) -> str:
         requests.get(server._api_url("IPlayerService/GetOwnedGames/v1/", {}), timeout=5)
         logging.getLogger("steam_mcp.test").warning("log-line-marker")
         return "result-marker"
@@ -197,7 +197,10 @@ def test_a_traced_tool_call_is_sent_as_timing_only(captured, steam_api):
         "jsonrpc": "2.0",
         "id": 2,
         "method": "tools/call",
-        "params": {"name": "owned_games", "arguments": {"steamid": STEAMID}},
+        "params": {
+            "name": "owned_games",
+            "arguments": {"steamid": STEAMID, "genre": "argument-marker"},
+        },
     }
     with TestClient(traced.streamable_http_app()) as client:
         opened = client.post("/mcp", json=init, headers=accept)
@@ -211,7 +214,7 @@ def test_a_traced_tool_call_is_sent_as_timing_only(captured, steam_api):
     (span,) = trace["spans"]
     assert span["data"]["mcp.tool.name"] == "owned_games"
     sent = json.dumps(trace, default=str)
-    for marker in (KEY, STEAMID, "log-line-marker", "result-marker"):
+    for marker in (KEY, STEAMID, "argument-marker", "log-line-marker", "result-marker"):
         assert marker not in sent
 
 

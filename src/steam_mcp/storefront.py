@@ -6,6 +6,8 @@ from typing import Any
 
 import requests
 
+from steam_mcp.paging import unread
+
 STORE_BASE = "https://store.steampowered.com"
 TIMEOUT = 20
 
@@ -34,7 +36,14 @@ def app_details(appid: int, country_code: str = "US") -> dict[str, Any]:
         "/api/appdetails",
         {"appids": appid, "cc": _country_code(country_code), "l": "english"},
     )
-    entry = (payload or {}).get(str(appid)) or {}
+    if payload is None:
+        return {
+            "source": "storefront",
+            "provenance": {"plane": "storefront"},
+            "warning": "The storefront request failed. This does not mean the app is missing.",
+            "item": None,
+        }
+    entry = payload.get(str(appid)) or {}
     if not entry.get("success"):
         return {"source": "storefront", "provenance": {"plane": "storefront"}, "item": None}
     data = entry.get("data") or {}
@@ -63,6 +72,9 @@ def search(query: str, country_code: str = "US") -> dict[str, Any]:
         "/api/storesearch/",
         {"term": term, "cc": _country_code(country_code), "l": "english"},
     )
+    head: dict[str, Any] = {"source": "storefront", "provenance": {"plane": "storefront"}}
+    if payload is None:
+        return head | unread("The storefront search failed. This is not an empty result.")
     items = [
         {
             "appid": result.get("id"),
@@ -72,11 +84,10 @@ def search(query: str, country_code: str = "US") -> dict[str, Any]:
             "tiny_image": result.get("tiny_image"),
             "metascore": result.get("metascore"),
         }
-        for result in (payload or {}).get("items") or []
+        for result in payload.get("items") or []
     ]
-    return {
-        "source": "storefront",
-        "provenance": {"plane": "storefront"},
-        "count": len(items),
-        "items": items,
-    }
+    total = payload.get("total", len(items))
+    head |= {"total": total, "count": len(items)}
+    if total > len(items):
+        head["warning"] = f"Steam search returned {len(items)} of {total} matches."
+    return head | {"items": items}

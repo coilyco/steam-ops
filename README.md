@@ -19,8 +19,10 @@ It is a pure-read member of the coilyco/deploy#30 (an archived Forgejo ref) pers
 - **get_owned_games** - full owned library via `IPlayerService/GetOwnedGames` (`include_appinfo=1&include_played_free_games=1`): appid, name, playtime, last-played.
 - **get_recently_played** - last-two-weeks activity via `IPlayerService/GetRecentlyPlayedGames`.
 
-Web API tools retain their `{source, count, items}` response shape, with an
-additive `provenance` object identifying the `web_api` / `IPlayerService` plane.
+Lists are bounded (COI-793). The library, recently played and license tools take
+`limit` (default 100, at most 500) and `offset`, and `get_owned_games` also takes
+`name_contains`. `total`, `count` and any `warning` come before `items`, and a
+failed or private read reports `null` rather than zero.
 
 - **get_store_app_details** — public, unauthenticated storefront metadata for a
   single known app id.

@@ -122,14 +122,47 @@ def test_owned_games_url_carries_required_params(monkeypatch: pytest.MonkeyPatch
     assert "steamid=7656119800000000" in url
 
 
-def test_private_profile_yields_empty(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A private profile / empty result returns `response: {}` - an empty list,
-    not an error: the request itself succeeded."""
+def test_private_or_failed_read_is_null_not_zero(monkeypatch: pytest.MonkeyPatch) -> None:
     server = _load(monkeypatch, _creds())
-    monkeypatch.setattr(server, "_fetch_json", lambda url: {"response": {}})
-    got = server.get_owned_games()
-    assert got["count"] == 0
-    assert got["items"] == []
+    payloads: tuple[dict | None, ...] = ({"response": {}}, None)
+    for payload in payloads:
+        monkeypatch.setattr(server, "_fetch_json", lambda url, payload=payload: payload)
+        got = server.get_owned_games()
+        assert got["count"] is None
+        assert got["items"] is None
+        assert "not an empty library" in got["warning"]
+
+
+def test_real_zero_stays_zero(monkeypatch: pytest.MonkeyPatch) -> None:
+    server = _load(monkeypatch, _creds())
+    monkeypatch.setattr(server, "_fetch_json", lambda url: {"response": {"total_count": 0}})
+    got = server.get_recently_played()
+    assert (got["total"], got["count"], got["items"]) == (0, 0, [])
+    assert "warning" not in got
+
+
+def test_owned_games_pages_with_coverage_ahead_of_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    server = _load(monkeypatch, _creds())
+    games = [{"appid": n, "name": f"Game {n}"} for n in range(250)]
+    monkeypatch.setattr(server, "_fetch_json", lambda url: {"response": {"games": games}})
+
+    first = server.get_owned_games()
+    assert (first["total"], first["count"]) == (250, 100)
+    assert "100 of 250" in first["warning"]
+    assert list(first)[-1] == "items"
+
+    last = server.get_owned_games(offset=200)
+    assert [g["appid"] for g in last["items"]] == list(range(200, 250))
+
+    named = server.get_owned_games(name_contains="game 24")
+    assert named["total"] == 11
+    assert "warning" not in named
+
+    for bad in ({"limit": 0}, {"limit": 501}, {"offset": -1}):
+        with pytest.raises(ValueError):
+            server.get_owned_games(**bad)
 
 
 def test_unconfigured_secret_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -191,7 +224,11 @@ def test_storefront_tools_are_unauthenticated_and_provenanced(
 def test_storefront_failure_and_input_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     server = _load(monkeypatch)
     monkeypatch.setattr(server.storefront, "_get", lambda path, params: None)
-    assert server.get_store_app_details(440)["item"] is None
+    details = server.get_store_app_details(440)
+    assert details["item"] is None
+    assert "request failed" in details["warning"]
+    search = server.get_store_search_results("team fortress")
+    assert search["count"] is None and search["items"] is None
     with pytest.raises(ValueError, match="positive"):
         server.get_store_app_details(0)
     with pytest.raises(ValueError, match="empty"):
@@ -290,6 +327,7 @@ def test_client_waits_only_for_account_licenses(monkeypatch: pytest.MonkeyPatch)
 
     assert got["count"] == 1
     assert got["items"][0]["packageid"] == 123
+    assert got["total"] == 1 and list(got)[-1] == "items"
     assert fake_client.wait_until_ready_calls == 0
 
 

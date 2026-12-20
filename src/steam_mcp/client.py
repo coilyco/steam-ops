@@ -17,6 +17,8 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
+from steam_mcp.paging import DEFAULT_LIMIT, page
+
 LOGIN_READY_TIMEOUT = 45
 # A PICS read past this holds the session lock every other call waits on (COI-3867).
 OPERATION_TIMEOUT = 30.0
@@ -191,7 +193,7 @@ class ClientProtocolAdapter:
 
         return await self._with_client(operation, readiness="login")
 
-    async def licenses(self) -> dict[str, Any]:
+    async def licenses(self, limit: int = DEFAULT_LIMIT, offset: int = 0) -> dict[str, Any]:
         """Read account package-license metadata without exposing access tokens."""
 
         async def operation(client: Any) -> dict[str, Any]:
@@ -206,8 +208,7 @@ class ClientProtocolAdapter:
             return {
                 "source": "steam_client",
                 "provenance": {"plane": "client_pics"},
-                "count": len(items),
-                "items": items,
+                **page(items, limit, offset),
             }
 
         return await self._with_client(operation, readiness="licenses")

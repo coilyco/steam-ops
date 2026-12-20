@@ -4,7 +4,7 @@ Living inventory of what ships here. One image, one process: a FastMCP server
 on port 9112, streamable-HTTP at `/mcp`. The repo is `steam-ops`, the image is
 `steam-mcp`.
 
-## Tools (all read-only)
+## Tools (all read-only, lists bounded, a failed read is `null`)
 
 - **get_owned_games**, **get_recently_played** - the owned library and the last
   two weeks, replacing the superseded clipboard scrape.

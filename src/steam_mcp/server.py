@@ -22,6 +22,7 @@ from mcp.types import Icon
 from steam_mcp import storefront
 from steam_mcp.client import ClientProtocolAdapter, persist_refresh_token
 from steam_mcp.crash import init_crash_reporting, register_secret
+from steam_mcp.paging import DEFAULT_LIMIT, check_bounds, page, unread
 
 API_BASE = "https://api.steampowered.com"
 TIMEOUT = 20
@@ -177,45 +178,61 @@ def _normalize_game(game: dict) -> dict[str, Any]:
     }
 
 
-def _games(endpoint: str, source: str, extra: dict[str, Any]) -> dict[str, Any]:
-    """Call an IPlayerService endpoint and return its normalized game records.
+def _games(
+    endpoint: str,
+    source: str,
+    extra: dict[str, Any],
+    limit: int,
+    offset: int,
+    name_contains: str = "",
+) -> dict[str, Any]:
+    """Call an IPlayerService endpoint and return a page of normalized records.
 
-    Steam nests the list under `response.games`; a private profile or an empty
-    result yields `response: {}`, which normalizes to an empty list (not an
-    error - the request itself succeeded).
+    Steam nests the list under `response.games`. A private profile answers
+    `response: {}` while a real zero still carries its count, so an empty
+    `response` reads as unreadable rather than as an empty library.
     """
+    check_bounds(limit, offset)
     payload = _fetch_json(_api_url(endpoint, extra))
-    response = (payload or {}).get("response") or {}
+    response = (payload or {}).get("response")
+    head = {"source": source, "provenance": {"plane": "web_api", "interface": "IPlayerService"}}
+    if not response:
+        return head | unread(
+            "Steam returned no data: the request failed or the library is private. "
+            "This is not an empty library."
+        )
     items = [_normalize_game(g) for g in (response.get("games") or [])]
-    return {
-        "source": source,
-        "provenance": {"plane": "web_api", "interface": "IPlayerService"},
-        "count": len(items),
-        "items": items,
-    }
+    wanted = name_contains.strip().casefold()
+    if wanted:
+        items = [item for item in items if wanted in item["name"].casefold()]
+    return head | page(items, limit, offset)
 
 
-def get_owned_games() -> dict[str, Any]:
-    """Kai's full owned Steam library, with app info and free games included.
+def get_owned_games(
+    limit: int = DEFAULT_LIMIT, offset: int = 0, name_contains: str = ""
+) -> dict[str, Any]:
+    """Kai's owned Steam library, with app info and free games included.
 
-    Calls `IPlayerService/GetOwnedGames` with `include_appinfo=1` (so names come
-    back, not just appids) and `include_played_free_games=1`. This is the durable
-    replacement for the clipboard scrape's fields. Read-only.
+    Returns one page of at most `limit` games; `total` counts every match. To
+    ask whether a game is owned, pass `name_contains` instead of paging.
     """
     return _games(
         "IPlayerService/GetOwnedGames/v1/",
         "owned_games",
         {"include_appinfo": 1, "include_played_free_games": 1},
+        limit,
+        offset,
+        name_contains,
     )
 
 
-def get_recently_played() -> dict[str, Any]:
+def get_recently_played(limit: int = DEFAULT_LIMIT, offset: int = 0) -> dict[str, Any]:
     """Games Kai has played in the last two weeks - a recent-activity signal.
 
-    Calls `IPlayerService/GetRecentlyPlayedGames`. Cheap and useful alongside the
-    full library; the same normalized record shape. Read-only.
+    Calls `IPlayerService/GetRecentlyPlayedGames`. Same record and paging shape
+    as the owned library. Read-only.
     """
-    return _games("IPlayerService/GetRecentlyPlayedGames/v1/", "recently_played", {})
+    return _games("IPlayerService/GetRecentlyPlayedGames/v1/", "recently_played", {}, limit, offset)
 
 
 def get_store_app_details(appid: int, country_code: str = "US") -> dict[str, Any]:
@@ -258,9 +275,10 @@ async def get_pics_product_info(appid: int) -> dict[str, Any]:
     return await _client_adapter().product_info(appid)
 
 
-async def get_account_licenses() -> dict[str, Any]:
-    """Account-readable Steam package licenses, excluding access tokens."""
-    return await _client_adapter().licenses()
+async def get_account_licenses(limit: int = DEFAULT_LIMIT, offset: int = 0) -> dict[str, Any]:
+    """Account-readable Steam package licenses, one page, excluding access tokens."""
+    check_bounds(limit, offset)
+    return await _client_adapter().licenses(limit, offset)
 
 
 # Register each tool without rebinding its name, so the plain callables stay

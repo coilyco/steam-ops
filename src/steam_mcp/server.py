@@ -59,6 +59,8 @@ SECRETS = {
     "client_refresh_token": ("STEAM_CLIENT_REFRESH_TOKEN", "/steam/client-refresh-token"),
 }
 
+# First: the SDK wraps only the MCP handlers registered after it starts.
+init_crash_reporting()
 mcp = FastMCP(
     "steam",
     host=os.environ.get("HOST", "0.0.0.0"),
@@ -276,7 +278,6 @@ for _tool in (
 
 def main() -> None:
     """Run the MCP server over streamable-HTTP (endpoint served at /mcp)."""
-    init_crash_reporting()
     mcp.run(transport="streamable-http")
 
 

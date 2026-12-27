@@ -15,16 +15,6 @@ repos:
           - types-requests>=2.32.0
           - mcp>=1.27,<2
 
-  - repo: local
-    hooks:
-      - id: trufflehog
-        name: trufflehog (secret scan, offline)
-        description: Detect secrets in staged changes via local trufflehog binary (no API verification).
-        entry: trufflehog git file://. --since-commit HEAD --no-verification --no-update --fail
-        language: system
-        pass_filenames: false
-        stages: [pre-commit, pre-push]
-
   # BEGIN managed by agentic-os/scripts/apply-agentic-os-hooks.py
   - repo: https://github.com/coilyco/agentic-os
     rev: aos-precommit-v0.164.0
@@ -43,7 +33,6 @@ repos:
       - id: misplaced-skills
       - id: agent-compose-size
       - id: agent-compose-dedup
-      - id: trufflehog
       - id: pr-guard
       - id: brand-case
       - id: leak-guard

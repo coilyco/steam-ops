@@ -1,0 +1,9 @@
+# Skill-category spec for .agents/skills/, read by the check-skills hook.
+# Prefix families and exact names only. Add an entry here before creating its first skill.
+categories:
+  - id: repo
+    kind: prefix
+    prefix: repo-
+    role: repo-pointer
+    enforce_status: false
+forbidden_body_strings: []

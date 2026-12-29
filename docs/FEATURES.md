@@ -22,8 +22,8 @@ on port 9112, streamable-HTTP at `/mcp`. The repo is `steam-ops`, the image is
   trace of each MCP tool call.
 - **Steam brand icon** - `initialize` advertises `serverInfo.icons`, so a client
   that renders server icons shows Valve's mark.
-- **Ops helpers** - `sunshine-sync-steam.ps1` and `steam-airgap.ps1` run on an
-  operator's own streaming host, never in the service.
+- **Ops helpers** - `sunshine-sync-steam.ps1`, `steam-airgap.ps1`, and the
+  [Voyagers of Nera server](voyagers-of-nera.md) run on a host, never in the service.
 - **Superseded** - `steam_games_to_yaml.py` and `games.yaml` are the old
   clipboard scrape, kept as historical data, getting no new work.
 

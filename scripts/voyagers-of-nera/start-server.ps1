@@ -15,6 +15,9 @@ param(
     # The address clients are told to join. The server advertises its WAN IP
     # by default, and with no router forward a LAN or tailnet client times out.
     [string]$AdvertiseIp = '',
+    # Appended verbatim to the server command line, for diagnostics such as
+    # -LogCmds. Logged in full, so it must never carry a secret.
+    [string]$ExtraArgs = '',
     [switch]$SkipUpdate,
     [switch]$DryRun
 )
@@ -27,6 +30,7 @@ $log = Join-Path $InstallDir 'ops\launcher.log'
 # failed boot. Treehouse warns the logs grow large, which the restart rotation
 # is expected to bound.
 $serverArgs = '-log -LoggingInShippingEnabled=true'
+if ($ExtraArgs) { $serverArgs = "$serverArgs $ExtraArgs" }
 
 function Note($m) {
     $line = "$(Get-Date -Format s)  $(if ($DryRun) { '[dry] ' })$m"
@@ -77,6 +81,7 @@ if ($rc -ne 0) { Note "REFUSED: config check exit=$rc, the server was not starte
 
 if ($DryRun) { Note "would launch $exe $serverArgs"; exit 0 }
 
+Note "launching $exe $serverArgs"
 $create = @{ CommandLine = "`"$exe`" $serverArgs"; CurrentDirectory = $InstallDir }
 if ($AdvertiseIp) {
     # Scoped to this one process. Treehouse warns that a machine-wide

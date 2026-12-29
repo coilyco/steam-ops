@@ -13,8 +13,8 @@ Each fact was read from its source on 2026-12-29.
   console. `-LoggingInShippingEnabled=true` writes `BoatGame\Saved\Logs`.
 * **Ports** - UDP 7777 and 7778 by default. `-port=N` moves them to N and N+1.
 * **Startup** - needs internet and the Epic Online Services root CAs.
-  `EOS_OVERRIDE_HOST_IP` changes the advertised IP, but it is a machine-wide environment
-  variable read by every EOS game on the host, so it stays unset here.
+  `EOS_OVERRIDE_HOST_IP` changes the advertised IP. Set machine-wide it redirects every EOS
+  game on the host, so `start-server.ps1 -AdvertiseIp` sets it for the server process only.
 * **Saves and config** - `BoatGame\Saved\PersistedData`. The INI files are in its
   `CustomConfig\`, and the server writes them on first run.
 

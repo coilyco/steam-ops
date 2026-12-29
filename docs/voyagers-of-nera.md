@@ -11,6 +11,7 @@ Each fact was read from its source on 2026-12-29.
   ([SteamDB depots](https://steamdb.info/app/3937860/depots/)).
 * **Binary** - `BoatGame\Binaries\Win64\BoatGameServer-Win64-Shipping.exe`. `-log` opens a
   console. `-LoggingInShippingEnabled=true` writes `BoatGame\Saved\Logs`.
+  `-LogCmds` is accepted but ignored: LogNet stayed at 0 verbose lines with a client on.
 * **Ports** - UDP 7777 and 7778 by default. `-port=N` moves them to N and N+1.
 * **Startup** - needs internet and the Epic Online Services root CAs.
   `EOS_OVERRIDE_HOST_IP` changes the advertised IP. Set machine-wide it redirects every EOS

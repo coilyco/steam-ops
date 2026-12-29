@@ -13,6 +13,7 @@ rule.
    the Enshrouded pattern (COI-1514). Public since 2026-12-29 (COI-6333): the router
    forwards UDP 7777-7778 to the tower, and the password still gates entry.
 5. Launch with `start-server.ps1` and no `-AdvertiseIp`, then join from the browser with the password.
+6. Run `install-daily-backup.ps1` elevated, for a 03:30 backup with no restart (COI-6335).
 
 ## Troubleshooting a refused join
 

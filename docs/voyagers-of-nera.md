@@ -25,8 +25,8 @@ Source for everything after the first bullet: Treehouse Games,
 ## Scripts
 
 * `update-server.ps1` - SteamCMD update into `X:\voyagers-of-nera`, with three attempts.
-* `backup-savegame.ps1` - copies the stopped world to `X:\voyagers-of-nera-backups\<stamp>-until-<date>`
-  and deletes copies past their date. The default is 7 days, the on-device ceiling.
+* `backup-savegame.ps1` - copies the world (a VSS snapshot while it runs) to `<stamp>-until-<date>`
+  under `X:\voyagers-of-nera-backups`, and deletes copies past their 7-day end.
 * `check_config.py` - the boot gate. It refuses a blank or non-alphanumeric password, a bad
   display name, out-of-range numbers, a BOM, and duplicate keys. The rules come from
   Treehouse's settings table.

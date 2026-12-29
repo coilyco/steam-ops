@@ -30,7 +30,8 @@ Source for everything after the first bullet: Treehouse Games,
   display name, out-of-range numbers, a BOM, and duplicate keys. The rules come from
   Treehouse's settings table.
 * `set-password.ps1` - writes `HostServerPassword` from SSM SecureString
-  `/coilysiren/voyagers-of-nera/server-password` while the server is stopped.
+  `/coilysiren/voyagers-of-nera/server-password` while the server is stopped. `-FromStdin`
+  takes it piped from a host that can read SSM, for when the tower's AWS SSO has lapsed.
 * `start-server.ps1` - update, backup, gate, then a WMI launch. It refuses to start when
   the gate finds anything.
 

@@ -10,7 +10,8 @@
 # Spawned through WMI so the server outlives an SSH session that started it.
 param(
     [string]$InstallDir = 'X:\voyagers-of-nera',
-    [string]$Python = 'py',
+    # Empty means the first of python or py on PATH. The tower has only python.
+    [string]$Python = '',
     [switch]$SkipUpdate,
     [switch]$DryRun
 )
@@ -39,7 +40,9 @@ function RunChild($script, $extra) {
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $opsDir $script),
            '-InstallDir', $InstallDir) + $extra
     if ($DryRun) { $a += '-DryRun' }
-    & powershell.exe @a 2>&1 | ForEach-Object { Note "  $_" }
+    # Out-Host keeps the Note lines out of the return value, which otherwise
+    # carries them beside the exit code and reads as a failure every time.
+    & powershell.exe @a 2>&1 | ForEach-Object { Note "  $_" } | Out-Host
     return $LASTEXITCODE
 }
 
@@ -56,6 +59,12 @@ if (-not (Test-Path $exe)) { Note "REFUSED: no server binary at $exe"; exit 1 }
 # A first launch has no CustomConfig yet. The server writes it on first run,
 # so the operator does that one boot by hand per docs, sets the password, and
 # only then uses this launcher.
+if (-not $Python) {
+    $found = Get-Command python, py -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if (-not $found) { Note 'REFUSED: no python or py on PATH to run the config check'; exit 1 }
+    $Python = $found.Source
+}
 $ErrorActionPreference = 'Continue'
 $why = @(& $Python (Join-Path $opsDir 'check_config.py') $configDir 2>&1 | ForEach-Object { "$_" })
 $rc = $LASTEXITCODE

@@ -1,5 +1,8 @@
 # Voyagers of Nera: first deployment
 
+**Sirens players join over the public internet only** (Kai, 2026-12-29). They are never on
+Kai's tailnet. The tailnet address is for Kai and agents, so advertising it is a test state.
+
 A first deployment on a shared host belongs to a sysadmin seat, and so does the firewall
 rule.
 

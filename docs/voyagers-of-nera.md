@@ -15,7 +15,7 @@ Each fact was read from its source on 2026-12-29.
 * **Startup** - needs internet and the Epic Online Services root CAs.
   `EOS_OVERRIDE_HOST_IP` changes the advertised IP. Set machine-wide it redirects every EOS
   game on the host, so `start-server.ps1 -AdvertiseIp` sets it for the server process only.
-  Pass it only for a tailnet-only install. A public install omits it and advertises the WAN IP.
+  Pass it only to test from the tailnet. Players omit it, so the WAN IP is advertised.
 * **Saves and config** - `BoatGame\Saved\PersistedData`. The INI files are in its
   `CustomConfig\`, and the server writes them on first run.
 

@@ -12,6 +12,9 @@ param(
     [string]$InstallDir = 'X:\voyagers-of-nera',
     # Empty means the first of python or py on PATH. The tower has only python.
     [string]$Python = '',
+    # The address clients are told to join. The server advertises its WAN IP
+    # by default, and with no router forward a LAN or tailnet client times out.
+    [string]$AdvertiseIp = '',
     [switch]$SkipUpdate,
     [switch]$DryRun
 )
@@ -74,8 +77,18 @@ if ($rc -ne 0) { Note "REFUSED: config check exit=$rc, the server was not starte
 
 if ($DryRun) { Note "would launch $exe $serverArgs"; exit 0 }
 
-$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create `
-       -Arguments @{ CommandLine = "`"$exe`" $serverArgs"; CurrentDirectory = $InstallDir }
+$create = @{ CommandLine = "`"$exe`" $serverArgs"; CurrentDirectory = $InstallDir }
+if ($AdvertiseIp) {
+    # Scoped to this one process. Treehouse warns that a machine-wide
+    # EOS_OVERRIDE_HOST_IP redirects every EOS game on the host. The block
+    # carries the whole caller environment, so the server loses nothing it had.
+    $vars = @(Get-ChildItem env: | Where-Object { $_.Name -ne 'EOS_OVERRIDE_HOST_IP' } |
+        ForEach-Object { "$($_.Name)=$($_.Value)" }) + "EOS_OVERRIDE_HOST_IP=$AdvertiseIp"
+    $create.ProcessStartupInformation = New-CimInstance -ClassName Win32_ProcessStartup `
+        -ClientOnly -Property @{ EnvironmentVariables = [string[]]$vars }
+    Note "advertising $AdvertiseIp to clients"
+}
+$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments $create
 if ($r.ReturnValue -ne 0) { Note "WMI create FAILED rc=$($r.ReturnValue)"; exit 1 }
 
 Start-Sleep -Seconds 20

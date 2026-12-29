@@ -14,4 +14,16 @@ rule.
    forwards UDP 7777-7778 to the tower, and the password still gates entry.
 5. Launch with `start-server.ps1` and no `-AdvertiseIp`, then join from the browser with the password.
 
+## Troubleshooting a refused join
+
+**The client says "password" for failures that are not password failures** (Kai, 2026-12-29).
+A refusal with no packet at the server means the client never reached it, so look elsewhere first:
+
+1. The route. Is the advertised address reachable from the client: the forward for a public
+   join, or Tailscale up for a tailnet test?
+2. Then the exact typed value, letters and digits only, in the stored case.
+
+Kai's refused and successful joins, with the server's log lines, are on
+[COI-6333](https://linear.app/coilyco/issue/COI-6333).
+
 Facts and scripts: [voyagers-of-nera.md](voyagers-of-nera.md).

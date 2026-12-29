@@ -23,7 +23,7 @@ A refusal with no packet at the server means the client never reached it, so loo
    join, or Tailscale up for a tailnet test?
 2. Then the exact typed value, letters and digits only, in the stored case.
 
-Kai's refused and successful joins, with the server's log lines, are on
-[COI-6333](https://linear.app/coilyco/issue/COI-6333).
+The server's lines for Kai's first successful join, 2026-12-29, are in
+[this COI-6333 comment](https://linear.app/coilyco/issue/COI-6333#comment-8b882eb8).
 
 Facts and scripts: [voyagers-of-nera.md](voyagers-of-nera.md).

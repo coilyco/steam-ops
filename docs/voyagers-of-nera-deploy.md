@@ -30,4 +30,4 @@ and `Join succeeded:` means a complete join. A refusal with neither was decided 
 The server's lines for Kai's first successful join, 2026-12-29, are in
 [this COI-6333 comment](https://linear.app/coilyco/issue/COI-6333#comment-8b882eb8).
 
-Facts and scripts: [voyagers-of-nera.md](voyagers-of-nera.md).
+Facts and scripts: [voyagers-of-nera.md](voyagers-of-nera.md). How players join: [voyagers-of-nera-joining.md](voyagers-of-nera-joining.md).

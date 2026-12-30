@@ -11,8 +11,8 @@ In the game: **Join Game**, then **Invite Code**, then the code, and the passwor
 * **The code changes on every server start**, scheduled restarts included. So a code in
   chat goes stale silently, and this file never holds one.
 * **Read the current code** from `X:\voyagers-of-nera\BoatGame\Saved\DedicatedServerMagicJoinCode.txt`
-  on kai-tower-3026. The server writes it a few seconds after it starts. Hosts describe it as a
-  7-character code of letters and digits.
+  on kai-tower-3026. The server writes it a few seconds after it starts. It is 7 characters,
+  uppercase letters and digits.
 * After any restart, the seat that restarted the server reads the file again and sends the new
   code to the director seat, never into a tracked file.
 
@@ -20,11 +20,11 @@ In the game: **Join Game**, then **Invite Code**, then the code, and the passwor
 
 In the game: **Browse Servers**, then **Direct Connect**, then `IP:PORT` and the password.
 
-* The address is the home network's public IP, which is SSM `/coilysiren/home/public-ip`,
+* The address is the tower's public IP, which is SSM `/coilysiren/kai-tower-3026/public-ip`,
   never written here. The port is `7777`, and the router forwards UDP 7777-7778.
 * **Use an IP address, not a hostname.** Every hosting guide asks for `IP:PORT`, and
-  MintServers says subdomains don't work for this game. Nobody here has tested a hostname,
-  and no public DNS name points at the tower.
+  MintServers says subdomains don't work for this game. `enshrouded.coilysiren.me` points at
+  the tower, but nobody has tried `enshrouded.coilysiren.me:7777` in Direct Connect yet.
 
 ## Server browser
 
